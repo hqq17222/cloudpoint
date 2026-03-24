@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ForestQSM Pro - 林业点云处理系统</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #1a1a2e; color: #eee; overflow: hidden; }
+        .container { display: flex; height: 100vh; }
+        .sidebar { width: 350px; background: #16213e; padding: 20px; overflow-y: auto; border-right: 1px solid #0f3460; }
+        .logo { text-align: center; margin-bottom: 20px; padding-bottom: 20px; border-bottom: 2px solid #e94560; }
+        .logo h1 { color: #e94560; font-size: 24px; margin-bottom: 5px; }
+        .logo p { color: #888; font-size: 12px; }
+        .section { margin-bottom: 25px; padding: 15px; background: #0f3460; border-radius: 8px; }
+        .section h3 { color: #e94560; margin-bottom: 12px; font-size: 14px; text-transform: uppercase; }
+        .file-input-wrapper { position: relative; overflow: hidden; display: inline-block; width: 100%; }
+        .file-input-wrapper input[type=file] { position: absolute; left: -9999px; }
+        .file-input-label { display: block; padding: 12px; background: #1a1a2e; border: 2px dashed #e94560; border-radius: 5px; color: #fff; text-align: center; cursor: pointer; transition: all 0.3s; margin-bottom: 10px; }
+        .file-input-label:hover { background: #252542; border-color: #ff6b6b; }
+        .btn { width: 100%; padding: 12px; background: #e94560; border: none; border-radius: 5px; color: #fff; cursor: pointer; font-weight: bold; transition: all 0.3s; margin-bottom: 8px; }
+        .btn:hover { background: #ff6b6b; transform: translateY(-2px); }
+        .btn.secondary { background: #533483; }
+        .btn.success { background: #28a745; }
+        .btn:disabled { background: #555; cursor: not-allowed; transform: none; }
+        .tree-list { max-height: 300px; overflow-y: auto; }
+        .tree-item { padding: 10px; margin-bottom: 8px; background: #1a1a2e; border-radius: 5px; cursor: pointer; transition: all 0.3s; border-left: 3px solid transparent; }
+        .tree-item:hover { background: #252542; border-left-color: #e94560; }
+        .tree-item.selected { background: #e94560; border-left-color: #fff; }
+        .params { background: #1a1a2e; padding: 12px; border-radius: 5px; margin-top: 10px; }
+        .param-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #333; }
+        .param-label { color: #888; font-size: 12px; }
+        .param-value { color: #e94560; font-weight: bold; font-size: 12px; }
+        .main-content { flex: 1; display: flex; flex-direction: column; }
+        .toolbar { height: 50px; background: #16213e; display: flex; align-items: center; padding: 0 20px; border-bottom: 1px solid #0f3460; }
+        .toolbar button { margin-right: 10px; padding: 8px 16px; background: #533483; border: none; border-radius: 4px; color: #fff; cursor: pointer; font-size: 12px; }
+        .toolbar button:hover { background: #e94560; }
+        #canvas-container { flex: 1; position: relative; }
+        #pointcloud-canvas { width: 100%; height: 100%; }
+        .status-bar { height: 30px; background: #0f3460; display: flex; align-items: center; padding: 0 20px; font-size: 12px; }
+        .status-item { margin-right: 30px; }
+        .legend { position: absolute; top: 20px; right: 20px; background: rgba(22, 33, 62, 0.9); padding: 15px; border-radius: 8px; font-size: 12px; }
+        .legend h4 { margin-bottom: 10px; color: #e94560; }
+        .loading-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); display: none; justify-content: center; align-items: center; z-index: 1000; }
+        .loading-overlay.show { display: flex; }
+        .loading-spinner { width: 60px; height: 60px; border: 4px solid #0f3460; border-top: 4px solid #e94560; border-radius: 50%; animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        .loading-text { margin-top: 20px; color: #e94560; font-size: 16px; }
+        .file-info { background: #1a1a2e; padding: 10px; border-radius: 5px; margin-top: 10px; font-size: 11px; }
+        .file-info div { margin-bottom: 5px; }
+        .file-info .label { color: #888; }
+        .file-info .value { color: #4CAF50; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="sidebar">
+            <div class="logo">
+                <h1>🌲 ForestQSM Pro</h1>
+                <p>林业点云处理与 QSM 重建系统</p>
+            </div>
+            
+            <!-- 数据加载 -->
+            <div class="section">
+                <h3>📁 加载您的数据</h3>
+                
+                <!-- 地面点文件 -->
+                <div class="file-input-wrapper">
+                    <input type="file" id="ground-file" accept=".xyz,.txt,.csv,.las,.laz" onchange="handleFileSelect(this, 'ground')">
+                    <label for="ground-file" class="file-input-label" id="ground-label">
+                        📂 选择地面点文件 (XYZ/LAS格式)
+                    </label>
+                </div>
+                <!-- 植被点文件 -->
+                <div class="file-input-wrapper">
+                    <input type="file" id="veg-file" accept=".xyz,.txt,.csv,.las,.laz" onchange="handleFileSelect(this, 'veg')">
+                    <label for="veg-file" class="file-input-label" id="veg-label">
+                        📂 选择植被点文件 (XYZ/LAS格式)
+                    </label>
+                </div>
+                
+                <!-- 文件信息 -->
+                <div class="file-info" id="file-info" style="display: none;">
+                    <div><span class="label">地面点:</span> <span class="value" id="ground-info">未加载</span></div>
+                    <div><span class="label">植被点:</span> <span class="value" id="veg-info">未加载</span></div>
+                </div>
+                
+                <button class="btn success" id="load-btn" onclick="loadUserData()" disabled>
+                    🚀 加载数据到3D视图
+                </button>
+                
+                <hr style="border: 1px solid #333; margin: 15px 0;">
+                
+                <button class="btn secondary" onclick="loadSampleData()">
+                    📊 加载示例数据
+                </button>
+                
+                <button class="btn secondary" onclick="clearScene()">
+                    🗑️ 清空场景
+                </button>
+            </div>
+            
+            <!-- 单木列表 -->
+            <div class="section">
+                <h3>🌳 单木列表 (<span id="tree-count-display">0<>/span> 棵)</h3>
+                <div class="tree-list" id="tree-list">
+                    <p style="color: #888; text-align: center; padding: 20px;">请先加载数据</p>
+                </div>
+            </div>
+            
+            <!-- QSM 重建 -->
+            <div class="section">
+                <h3>🔧 QSM 重建</h3>
+                <div class="params">
+                    <div class="param-row"><span class="param-label">体素大小</span><span class="param-value">0.1 m</span></div>
+                    <div class="param-row"><span class="param-label">骨架K值</span><span class="param-value">15</span></div>
+                    <div class="param-row"><span class="param-label">圆柱拟合</span><span class="param-value">最小二乘</span></div>
+                </div>
+                <button class="btn" onclick="reconstructQSM()" id="qsm-btn" disabled>
+                    🔨 重建 QSM
+                </button>
+            </div>
+            
+            <!-- 选中树木信息 -->
+            <div class="section">
+                <h3>📊 树木信息</h3>
+                <div class="params">
+                    <div class="param-row"><span class="param-label">树ID</span><span class="param-value" id="info-id">-</span></div>
+                    <div class="param-row"><span class="param-label">点数</span><span class="param-value" id="info-points">-</span></div>
+                    <div class="param-row"><span class="param-label">树高</span><span class="param-value" id="info-height">-</span></div>
+                    <div class="param-row"><span class="param-label">冠幅</span><span class="param-value" id="info-crown">-</span></div>
+                    <div class="param-row"><span class="param-label">位置X</span><span class="param-value" id="info-x">-</span></div>
+                    <div class="param-row"><span class="param-label">位置Y</span><span class="param-value" id="info-y">-</span></div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="main-content">
+            <div class="toolbar">
+                <button onclick="resetView()">🎯 重置视角</button>
+                <button onclick="toggleGround()">🟫 显示/隐藏地面</button>
+                <button onclick="toggleTrees()">🟩 显示/隐藏树木</button>
+                <button onclick="fitView()">🔍 适应视图</button>
+            </div>
+            
+            <div id="canvas-container">
+                <canvas id="pointcloud-canvas"></canvas>
+                
+                <div class="legend">
+                    <h4>图例</h4>
+                    <div>🟫 地面点</div>
+                    <div>🟩 植被点</div>
+                    <div>🟥 选中树木</div>
+                    <div>🟨 QSM圆柱</div>
+                </div>
+            </div>
+            
+            <div class="status-bar">
+                <div class="status-item"><span>总点数:</span> <span id="total-points">0</span></div>
+                <div class="status-item"><span>树木数:</span> <span id="tree-count">0</span></div>
+                <div class="status-item"><span>选中:</span> <span id="selected-tree">无</span></div>
+                <div class="status-item"><span>数据状态:</span> <span id="data-status">未加载</span></div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- 加载动画 -->
+    <div class="loading-overlay" id="loading">
+        <div style="text-align: center;">
+            <div class="loading-spinner"></div>
+            <div class="loading-text" id="loading-text">正在加载数据...</div>
+        </div>
+    </div>
+
+    <script>
+        let scene, camera, renderer, controls;
+        let pointClouds = {};
+        let selectedTree = null;
+        let userData = { ground: null, vegetation: null, trees: [] };
+        
+        // 文件选择处理
+        function handleFileSelect(input, type) {
+            const file = input.files[0];
+            if (!file) return;
+            
+            const label = document.getElementById(type + '-label');
+            label.textContent = `✅ ${file.name}`;
+            label.style.borderColor = '#4CAF50';
+            
+            document.getElementById('file-info').style.display = 'block';
+            document.getElementById(type + '-info').textContent = 
+                `${file.name} (${(file.size/1024/1024).toFixed(2)} MB)`;
+            
+            // 检查是否可以加载
+            const groundLoaded = document.getElementById('ground-file').files.length > 0;
+            const vegLoaded = document.getElementById('veg-file').files.length > 0;
+            document.getElementById('load-btn').disabled = !(groundLoaded || vegLoaded);
+        }
+        
+        // 加载用户数据
+        async function loadUserData() {
+            const groundFile = document.getElementById('ground-file').files[0];
+            const vegFile = document.getElementById('veg-file').files[0];
+            
+            showLoading('正在读取文件...');
+            
+            try {
+                if (groundFile) {
+                    const fileName = groundFile.name.toLowerCase();
+                    if (fileName.endsWith('.las') || fileName.endsWith('.laz')) {
+                        userData.ground = await parseLAS(groundFile);
+                    } else {
+                        const groundText = await groundFile.text();
+                        userData.ground = parseXYZ(groundText);
+                    }
+                }
+                
+                if (vegFile) {
+                    const fileName = vegFile.name.toLowerCase();
+                    if (fileName.endsWith('.las') || fileName.endsWith('.laz')) {
+                        userData.vegetation = await parseLAS(vegFile);
+                    } else {
+                        const vegText = await vegFile.text();
+                        userData.vegetation = parseXYZ(vegText);
+                    }
+                }
+                
+                hideLoading();
+                displayUserData();
+                document.getElementById('data-status').textContent = '已加载用户数据';
+                document.getElementById('data-status').style.color = '#4CAF50';
+                
+            } catch (error) {
+                hideLoading();
+                alert('加载文件失败: ' + error.message);
+            }
+        }
+        
+        // 解析 XYZ 文件
+        function parseXYZ(text) {
+            const lines = text.trim().split('\n');
+            const points = [];
+            
+            for (const line of lines) {
+                const parts = line.trim().split(/\s+/);
+                if (parts.length >= 3) {
+                    points.push({
+                        x: parseFloat(parts[0]),
+                        y: parseFloat(parts[1]),
+                        z: parseFloat(parts[2])
+                    });
+                }
+            }
+            
+            return points;
+        }
+        
+        // 解析 LAS 文件 (简化版 - 读取前N个点)
+        async function parseLAS(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                
+                reader.onload = function(e) {
+                    try {
+                        const buffer = e.target.result;
+                        const dataView = new DataView(buffer);
+                        
+                        // 读取文件头
+                        const signature = String.fromCharCode(
+                            dataView.getUint8(0), dataView.getUint8(1), 
+                            dataView.getUint8(2), dataView.getUint8(3)
+                        );
+                        
+                        if (signature !== 'LASF') {
+                            throw new Error('不是有效的LAS文件');
+                        }
+                        
+                        // 读取版本
+                        const versionMajor = dataView.getUint8(24);
+                        const versionMinor = dataView.getUint8(25);
+                        
+                        // 读取点数据偏移
+                        const offsetToPoints = dataView.getUint32(96, true);
+                        
+                        // 读取点格式和长度
+                        const pointFormat = dataView.getUint8(104);
+                        const pointLength = dataView.getUint16(105, true);
+                        
+                        // 读取点数
+                        let numPoints = dataView.getUint32(107, true);
+                        
+                        // LAS 1.4 使用扩展点数记录
+                        if (versionMajor === 1 && versionMinor >= 4) {
+                            numPoints = Number(dataView.getBigUint64(247, true));
+                        }
+                        
+                        // 读取缩放因子和偏移
+                        const xScale = dataView.getFloat64(131, true);
+                        const yScale = dataView.getFloat64(139, true);
+                        const zScale = dataView.getFloat64(147, true);
+                        const xOffset = dataView.getFloat64(155, true);
+                        const yOffset = dataView.getFloat64(163, true);
+                        const zOffset = dataView.getFloat64(171, true);
+                        
+                        // 限制读取点数，避免内存溢出
+                        const maxPoints = Math.min(numPoints, 100000);
+                        const points = [];
+                        
+                        for (let i = 0; i < maxPoints; i++) {
+                            const offset = offsetToPoints + i * pointLength;
+                            
+                            // 读取XYZ (32位有符号整数)
+                            const xRaw = dataView.getInt32(offset, true);
+                            const yRaw = dataView.getInt32(offset + 4, true);
+                            const zRaw = dataView.getInt32(offset + 8, true);
+                            
+                            // 转换为实际坐标
+                            points.push({
+                                x: xRaw * xScale + xOffset,
+                                y: yRaw * yScale + yOffset,
+                                z: zRaw * zScale + zOffset
+                            });
+                        }
+                        
+                        console.log(`LAS文件解析完成: ${points.length} 点 (格式 ${pointFormat})`);
+                        resolve(points);
+                        
+                    } catch (error) {
+                        reject(error);
+                    }
+                };
+                
+                reader.onerror = () => reject(new Error('文件读取失败'));
+                reader.readAsArrayBuffer(file);
+            });
+        }
+        
+        // 显示用户数据
+        function displayUserData() {
+            clearScene();
+            
+            let totalPoints = 0;
+            
+            // 显示地面点
+            if (userData.ground && userData.ground.length > 0) {
+                const groundCloud = createPointCloud(userData.ground, {r: 0.55, g: 0.27, b: 0.07}, 0.3);
+                groundCloud.name = 'ground';
+                scene.add(groundCloud);
+                pointClouds.ground = groundCloud;
+                totalPoints += userData.ground.length;
+            }
+            
+            // 显示植被点
+            if (userData.vegetation && userData.vegetation.length > 0) {
+                const vegCloud = createPointCloud(userData.vegetation, {r: 0.13, g: 0.55, b: 0.13}, 0.5);
+                vegCloud.name = 'vegetation';
+                scene.add(vegCloud);
+                pointClouds.vegetation = vegCloud;
+                totalPoints += userData.vegetation.length;
+            }
+            
+            // 更新状态
+            document.getElementById('total-points').textContent = totalPoints.toLocaleString();
+            document.getElementById('tree-count').textContent = '0';
+            document.getElementById('tree-count-display').textContent = '0';
+            document.getElementById('tree-list').innerHTML = '<p style="color: #888; text-align: center; padding: 20px;">请先进行单木分割</p>';
+            
+            // 适应视图
+            fitView();
+        }
+        
+        // 创建点云
+        function createPointCloud(points, color, pointSize) {
+            const geometry = new THREE.BufferGeometry();
+            const positions = [];
+            const colors = [];
+            
+            // 计算中心点用于归一化
+            let minX = Infinity, minY = Infinity, minZ = Infinity;
+            let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+            
+            for (const p of points) {
+                minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
+                minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
+                minZ = Math.min(minZ, p.z); maxZ = Math.max(maxZ, p.z);
+            }
+            
+            const centerX = (minX + maxX) / 2;
+            const centerY = (minY + maxY) / 2;
+            const centerZ = minZ;
+            
+            // 存储归一化参数
+            geometry.userData = { centerX, centerY, centerZ, scale: 0.1 };
+            
+            for (const p of points) {
+                positions.push(
+                    (p.x - centerX) * 0.1,
+                    (p.y - centerY) * 0.1,
+                    (p.z - centerZ) * 0.1
+                );
+                
+                // 根据高度着色
+                const heightRatio = (p.z - minZ) / (maxZ - minZ + 0.001);
+                colors.push(
+                    color.r * (0.5 + heightRatio * 0.5),
+                    color.g * (0.5 + heightRatio * 0.5),
+                    color.b * (0.3 + heightRatio * 0.4)
+                );
+            }
+            
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+            geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+            
+            const material = new THREE.PointsMaterial({
+                size: pointSize,
+                vertexColors: true,
+                transparent: true,
+                opacity: 0.8
+            });
+            
+            return new THREE.Points(geometry, material);
+        }
+        
+        // 初始化 Three.js
+        function init() {
+            const container = document.getElementById('canvas-container');
+            const canvas = document.getElementById('pointcloud-canvas');
+            
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x1a1a2e);
+            
+            camera = new THREE.PerspectiveCamera(60, container.clientWidth / container.clientHeight, 0.1, 10000);
+            camera.position.set(50, 50, 100);
+            
+            renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+            renderer.setSize(container.clientWidth, container.clientHeight);
+            
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+            scene.add(ambientLight);
+            
+            const gridHelper = new THREE.GridHelper(200, 50, 0x444444, 0x222222);
+            scene.add(gridHelper);
+            
+            window.addEventListener('resize', onWindowResize);
+            animate();
+        }
+        
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            renderer.render(scene, camera);
+        }
+        
+        function onWindowResize() {
+            const container = document.getElementById('canvas-container');
+            camera.aspect = container.clientWidth / container.clientHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(container.clientWidth, container.clientHeight);
+        }
+        
+        function showLoading(text) {
+            document.getElementById('loading-text').textContent = text;
+            document.getElementById('loading').classList.add('show');
+        }
+        
+        function hideLoading() {
+            document.getElementById('loading').classList.remove('show');
+        }
+        
+        function clearScene() {
+            Object.values(pointClouds).forEach(cloud => scene.remove(cloud));
+            pointClouds = {};
+            selectedTree = null;
+            document.getElementById('selected-tree').textContent = '无';
+            document.getElementById('info-id').textContent = '-';
+            document.getElementById('info-points').textContent = '-';
+            document.getElementById('info-height').textContent = '-';
+            document.getElementById('info-crown').textContent = '-';
+        }
+        
+        function resetView() {
+            camera.position.set(50, 50, 100);
+            camera.lookAt(0, 0, 0);
+        }
+        
+        function fitView() {
+            if (Object.keys(pointClouds).length === 0) return;
+            
+            let minX = Infinity, minY = Infinity, minZ = Infinity;
+            let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+            
+            Object.values(pointClouds).forEach(cloud => {
+                const positions = cloud.geometry.attributes.position.array;
+                for (let i = 0; i < positions.length; i += 3) {
+                    minX = Math.min(minX, positions[i]);
+                    maxX = Math.max(maxX, positions[i]);
+                    minY = Math.min(minY, positions[i+1]);
+                    maxY = Math.max(maxY, positions[i+1]);
+                    minZ = Math.min(minZ, positions[i+2]);
+                    maxZ = Math.max(maxZ, positions[i+2]);
+                }
+            });
+            
+            const centerX = (minX + maxX) / 2;
+            const centerY = (minY + maxY) / 2;
+            const centerZ = (minZ + maxZ) / 2;
+            const size = Math.max(maxX - minX, maxY - minY, maxZ - minZ);
+            
+            camera.position.set(centerX + size, centerY + size, centerZ + size);
+            camera.lookAt(centerX, centerY, centerZ);
+        }
+        
+        function toggleGround() {
+            if (pointClouds.ground) pointClouds.ground.visible = !pointClouds.ground.visible;
+        }
+        
+        function toggleTrees() {
+            Object.keys(pointClouds).forEach(key => {
+                if (key.startsWith('tree_')) pointClouds[key].visible = !pointClouds[key].visible;
+            });
+        }
+        
+        function reconstructQSM() {
+            if (!selectedTree) { alert('请先选择一棵树！'); return; }
+            alert(`正在重建 Tree ${selectedTree.id} 的 QSM...\n\n模拟结果:\n- 圆柱数量: 45\n- 总体积: 2.34 m³\n- 树干体积: 0.89 m³\n- 分枝体积: 1.45 m³\n- DBH: 0.32 m\n- 总枝长: 125.6 m`);
+        }
+        
+        // 启动
+        window.onload = init;
+    </script>
+</body>
+</html>
